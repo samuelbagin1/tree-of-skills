@@ -2,6 +2,12 @@
 
 A local dashboard for browsing and grouping your Codex and Claude Code skills. Built with React, Vite, Tailwind CSS, shadcn/ui, and Vercel UI SDK tabs.
 
+## Open from the Mac Dock
+
+Open **Tree of Skills.app** in Finder, or drag it to the app side of the Dock. The launcher starts the local server using your installed Node.js and opens the dashboard in its own window. Closing the window stops the server. Daily use takes no Terminal or npm commands.
+
+Keep the built project and its dependencies on disk. To recreate the launcher after a fresh checkout, build the dashboard using the commands below, then run `sh macos/build-app.sh` on a Mac with Xcode Command Line Tools.
+
 ## Run in a browser
 
 Use Node.js 22.12 or newer.
