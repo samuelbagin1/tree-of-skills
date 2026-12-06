@@ -1,4 +1,4 @@
-import { open, readdir, readlink, realpath, stat } from 'node:fs/promises'
+import { open, readFile, readdir, readlink, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { parse } from 'yaml'
@@ -33,6 +33,22 @@ function metadata(markdown, fallback) {
     return { name: name || fallback, description }
   } catch {
     return { name: fallback, description: '' }
+  }
+}
+
+async function installedSources(home) {
+  const agents = path.join(home, '.agents')
+  try {
+    const lock = JSON.parse(await readFile(path.join(agents, '.skill-lock.json'), 'utf8'))
+    const records = await Promise.all(Object.entries(lock.skills ?? {}).map(async ([name, entry]) => {
+      const source = entry?.source
+      if (path.basename(name) !== name || name === '.' || name === '..' || typeof source !== 'string' || !/^[\w.-]+\/[\w.-]+$/u.test(source)) return null
+      const file = await realpath(path.join(agents, 'skills', name, 'SKILL.md')).catch(() => null)
+      return file ? [file, source] : null
+    }))
+    return new Map(records.filter(Boolean))
+  } catch {
+    return new Map()
   }
 }
 
@@ -105,6 +121,10 @@ export async function scanSkills(home = homedir()) {
   }))
   const shared = await walk(path.join(home, '.agents', 'skills'), '.agents/skills', 'codex', new Set(), true)
   if (shared) tree.push({ id: 'shared', name: '.agents', kind: 'directory', path: '.agents', children: [shared] })
+  const origins = await installedSources(home)
+  for (const skill of skills) {
+    if (origins.has(skill.physical)) skill.repository = origins.get(skill.physical)
+  }
   skills.sort((a, b) => nameOrder.compare(a.name, b.name) || nameOrder.compare(a.path, b.path))
   return { tree, skills, warnings: [...warnings], scannedAt: new Date().toISOString() }
 }

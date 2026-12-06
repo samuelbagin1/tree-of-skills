@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, ArrowUpRight, Boxes, CodeXml, FileText, FolderOpen, Gamepad2, Hand,
-  Layers3, Maximize, Minus, Network, Plus, Search, Sigma, Sparkles, Workflow, Palette, X,
+  Layers3, Maximize, Minus, Network, Plug, Plus, Search, Sigma, Sparkles, Workflow, Palette, X,
 } from 'lucide-react'
 import { GraphEditor } from '@/components/graph-editor'
+import { McpPreview, mcpProviderNames } from '@/components/mcp-view'
 import { SkillPreview } from '@/components/skill-preview'
 import { Button } from '@/components/ui/button'
 import { sourceLabels } from '@/components/skill-row'
@@ -19,6 +20,7 @@ const communityIcons = {
   'Writing & Documents': FileText,
   'Data & Research': Sigma,
   Workspace: FolderOpen,
+  'MCP servers': Plug,
 }
 
 const zoomLimits = { min: 0.25, max: 1.65 }
@@ -32,7 +34,7 @@ function fitWidth(width, graphWidth) {
 }
 
 function LibraryMetrics({ groups, skills }) {
-  const classified = groups.filter(group => group.id !== 'unassigned')
+  const classified = groups.filter(group => group.id !== 'unassigned' && group.id !== 'mcp-servers')
   const topics = classified.reduce((total, group) => total + group.topics.length, 0)
   const counts = [[skills.length, 'Installed skills'], [classified.length, 'Communities'], [topics, 'Topics']]
 
@@ -50,30 +52,31 @@ function LibraryMetrics({ groups, skills }) {
 
 function GraphNode({ node, expanded, selected, onActivate, onEdit }) {
   const { kind, item, name, x, y, width, height, id, parentId } = node
-  const isSkill = kind === 'skill'
+  const isLeaf = kind === 'skill'
+  const isMcp = item.kind === 'mcp'
   const canEdit = /^(community|topic)$/u.test(kind) && id.startsWith('community-')
   const Icon = {
     library: Boxes,
     community: communityIcons[name] ?? Network,
     topic: Layers3,
-    skill: FileText,
+    skill: isMcp ? Plug : FileText,
   }[kind]
   const count = kind === 'topic' ? item.skills.length : item.size
-  const source = isSkill ? sourceLabels[item.source] : null
+  const detail = isMcp ? `${mcpProviderNames[item.provider]} · ${item.enabled ? 'On' : 'Off'}` : `${sourceLabels[item.source]} · ~/${item.path}`
 
   return (
     <button
       type="button"
       className="skill-graph-node"
-      data-graph-node={kind}
+      data-graph-node={isMcp ? 'mcp' : kind}
       data-node-id={id}
       data-parent={parentId}
       style={{ left: x, top: y, width, height }}
-      aria-expanded={isSkill ? undefined : expanded}
-      aria-pressed={isSkill ? selected : undefined}
+      aria-expanded={isLeaf ? undefined : expanded}
+      aria-pressed={isLeaf ? selected : undefined}
       aria-keyshortcuts={canEdit ? 'F2' : undefined}
-      aria-label={isSkill ? `${name}, ${source}, ~/${item.path}` : undefined}
-      title={isSkill ? `~/${item.path}` : [name, item.description, canEdit && 'Double-click to edit'].filter(Boolean).join('\n')}
+      aria-label={isLeaf ? `${name}, ${detail}` : undefined}
+      title={isLeaf ? (isMcp ? detail : `~/${item.path}`) : [name, item.description, canEdit && 'Double-click to edit'].filter(Boolean).join('\n')}
       onClick={event => { if (!canEdit || event.detail < 2) onActivate(node, event) }}
       onDoubleClick={canEdit ? () => onEdit(node) : undefined}
       onKeyDown={canEdit ? event => {
@@ -83,10 +86,10 @@ function GraphNode({ node, expanded, selected, onActivate, onEdit }) {
       <Icon aria-hidden="true" />
       <span className="skill-graph-node-text">
         <span className="skill-graph-node-name">{name}</span>
-        {isSkill && <span className="skill-graph-node-origin">{source} · ~/{item.path}</span>}
-        {!isSkill && item.description && <span className="skill-graph-node-origin">{item.description}</span>}
+        {isLeaf && <span className="skill-graph-node-origin">{detail}</span>}
+        {!isLeaf && item.description && <span className="skill-graph-node-origin">{item.description}</span>}
       </span>
-      {isSkill ? <ArrowUpRight aria-hidden="true" className="skill-graph-node-detail" /> : <span className="skill-graph-node-count">{count.toLocaleString()}</span>}
+      {isLeaf ? <ArrowUpRight aria-hidden="true" className="skill-graph-node-detail" /> : <span className="skill-graph-node-count">{count.toLocaleString()}</span>}
     </button>
   )
 }
@@ -108,7 +111,7 @@ function GraphConnections({ layout }) {
   )
 }
 
-function GraphCanvas({ groups, skills, previewedSkill, onPreview, revision, onSaveNode }) {
+function GraphCanvas({ groups, count, previewedSkill, onPreview, revision, onSaveNode }) {
   const [selection, setSelection] = useState({ group: undefined, topic: undefined })
   const [editor, setEditor] = useState(null)
   const [viewportWidth, setViewportWidth] = useState(0)
@@ -122,7 +125,7 @@ function GraphCanvas({ groups, skills, previewedSkill, onPreview, revision, onSa
   const geometry = useRef(null)
   const group = selection.group === null ? undefined : groups.find(group => group.id === selection.group) ?? groups[0]
   const topic = selection.topic === null ? undefined : group?.topics.find(topic => topic.id === selection.topic) ?? group?.topics[0]
-  const layout = useMemo(() => layoutSkillGraph(groups, group, topic, skills.length), [groups, group, topic, skills.length])
+  const layout = useMemo(() => layoutSkillGraph(groups, group, topic, count), [groups, group, topic, count])
   const zoom = manualZoom ?? (viewportWidth >= 700 ? fitWidth(viewportWidth, layout.width) : 1)
   const panMargin = Math.max(120, Math.round(viewportWidth * 0.30))
   const sceneWidth = Math.max(viewportWidth, layout.width * zoom)
@@ -297,11 +300,13 @@ function GraphCanvas({ groups, skills, previewedSkill, onPreview, revision, onSa
   )
 }
 
-export function CommunityView({ groups, skills, graphError, graphRevision, onOpenSkill, onSaveNode, onRun }) {
+export function CommunityView({ groups, skills, graphError, graphRevision, mcp, toggleMcp, onOpenSkill, onSaveNode, onRun }) {
   const [preview, setPreview] = useState(null)
   const trigger = useRef(null)
   const closeButton = useRef(null)
   const selectedSkill = preview && skills.find(skill => skill.id === preview.id)
+  const selectedMcp = preview && mcp.servers.find(server => server.id === preview.id)
+  const panelLabel = selectedMcp ? 'MCP server' : 'Skill preview'
 
   useLayoutEffect(() => {
     if (preview?.keyboard) closeButton.current?.focus({ preventScroll: true })
@@ -318,7 +323,7 @@ export function CommunityView({ groups, skills, graphError, graphRevision, onOpe
   }
 
   return (
-    <div className={selectedSkill ? 'skill-graph-view skill-graph-has-preview' : 'skill-graph-view'}>
+    <div className={selectedSkill || selectedMcp ? 'skill-graph-view skill-graph-has-preview' : 'skill-graph-view'}>
       <header className="skill-graph-header">
         <div>
           <h1 className="font-title">Skill graph</h1>
@@ -328,7 +333,7 @@ export function CommunityView({ groups, skills, graphError, graphRevision, onOpe
       </header>
       {graphError && <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/35 bg-destructive/10 p-3 text-sm text-destructive"><AlertCircle className="mt-0.5 size-4 shrink-0" />{graphError} in data/communities.md</p>}
       <section className="skill-graph-panel" aria-label="Community map">
-        {groups.length ? <GraphCanvas {...{ groups, skills, onSaveNode }} revision={graphRevision} previewedSkill={selectedSkill?.id} onPreview={openPreview} /> : (
+        {groups.length ? <GraphCanvas {...{ groups, onSaveNode }} count={skills.length + mcp.servers.length} revision={graphRevision} previewedSkill={selectedSkill?.id ?? selectedMcp?.id} onPreview={openPreview} /> : (
           <div className="skill-graph-empty">
             <Network aria-hidden="true" />
             <p className="font-medium">No communities to display</p>
@@ -336,14 +341,14 @@ export function CommunityView({ groups, skills, graphError, graphRevision, onOpe
           </div>
         )}
       </section>
-      {selectedSkill && <aside aria-label="Skill preview" className="graph-skill-preview" data-enter-motion={preview.keyboard ? undefined : 'true'} onKeyDown={event => {
+      {(selectedSkill || selectedMcp) && <aside aria-label={panelLabel} className="graph-skill-preview" data-enter-motion={preview.keyboard ? undefined : 'true'} onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); closePreview() }
       }}>
         <div className="mb-5 flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted-foreground">Skill preview</span>
-          <Button ref={closeButton} type="button" size="icon-sm" variant="ghost" aria-label="Close skill preview" onClick={closePreview}><X /></Button>
+          <span className="text-xs font-medium text-muted-foreground">{panelLabel}</span>
+          <Button ref={closeButton} type="button" size="icon-sm" variant="ghost" aria-label={`Close ${panelLabel.toLowerCase()}`} onClick={closePreview}><X /></Button>
         </div>
-        <SkillPreview skill={selectedSkill} onDetail={onOpenSkill} />
+        {selectedMcp ? <McpPreview server={selectedMcp} onToggle={toggleMcp} busy={mcp.busy} error={mcp.error} /> : <SkillPreview skill={selectedSkill} onDetail={onOpenSkill} />}
       </aside>}
     </div>
   )

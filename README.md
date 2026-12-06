@@ -26,9 +26,10 @@ The interface uses the AstraUltra dark design tokens. To use the optional Helvet
 
 ## Browse the library
 
-- **Filesystem** scans your home directory on page load. It shows `~/.codex/skills`, `~/.claude/skills`, the skill-bearing paths in their plugin caches, and the shared Codex directory `~/.agents/skills`. Skill links and cached copies appear at their installed paths. Select a `SKILL.md` file to read its description in the side pane, then choose **Detail** for the full file. Select **Rescan installed skills** in the header to pick up additions and removals during a session.
+- **Filesystem** scans your home directory on page load. It shows `~/.codex/skills`, `~/.claude/skills`, the skill-bearing paths in their plugin caches, and the shared Codex directory `~/.agents/skills`. Skill links and cached copies appear at their installed paths. Select a `SKILL.md` file to read its description in the side pane, then choose **Detail** for the full file, including Markdown tables. Select an MCP configuration file to see its server switches. Use **Rescan installed skills** to reload skills and MCP configuration during a session.
 - **Graph** renders `data/communities.md` as a pannable tree. Drag the canvas or use a trackpad to move left, right, up, or down. Select a community and topic to reveal the connected skills. Select a skill to show the fixed preview, then choose **Detail** for the full file. Double-click a community or topic, or press `F2` with its node focused, to edit its name and description. New paths appear under **Unassigned** until they are classified.
-- **Search** opens from the navbar or with `⌘K` / `Ctrl+K`. Name matches appear first, followed by case-insensitive, literal grep matches with line numbers from the installed `SKILL.md` files.
+- **Search** opens from the navbar or with `⌘K` / `Ctrl+K`. Name matches appear first, followed by matching content lines and known repository sources. Search also accepts author names, GitHub handles, and GitHub URLs.
+- **MCP** lists configured servers and provides the same switches as the MCP branch in Graph and the configuration entries in Filesystem. Codex settings apply to the scope shown for the server. Claude Code switches apply to the project containing this app. Start a new CLI session to use the saved settings.
 
 ## Run the curator
 

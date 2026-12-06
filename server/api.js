@@ -5,6 +5,7 @@ import { parseCommunities, updateCommunityNode } from '../src/lib/community-mark
 import { createAgent } from './agent.js'
 import { publicSkill, readDocument, scanSkills } from './scanner.js'
 import { searchSkillContents } from './skill-search.js'
+import { createMcpManager } from './mcp.js'
 
 const project = fileURLToPath(new URL('../', import.meta.url))
 const promptPath = fileURLToPath(new URL('../data/agent.md', import.meta.url))
@@ -89,7 +90,7 @@ async function readGraph() {
   }
 }
 
-export function createApi({ signal } = {}) {
+export function createApi({ signal, mcp = createMcpManager({ project }) } = {}) {
   let inventory
   let scan
   let graphAtStart
@@ -146,16 +147,25 @@ export function createApi({ signal } = {}) {
         if (!skill) throw errorWithStatus(404, 'This skill is missing from the current inventory.')
         return send(res, 200, { ...publicSkill(skill), ...await readDocument(skill.physical) })
       }
+      if (route === 'GET /api/mcp') return send(res, 200, await mcp.list())
+      if (route === 'PUT /api/mcp') {
+        const { id, enabled, revision } = await readJson(req)
+        if (typeof id !== 'string' || typeof enabled !== 'boolean' || typeof revision !== 'string') {
+          throw errorWithStatus(400, 'Choose a configured MCP server and its new state.')
+        }
+        return send(res, 200, await mcp.setEnabled(id, enabled, revision))
+      }
       if (route === 'GET /api/search') {
         const query = url.searchParams.get('q')?.trim() ?? ''
-        if (!query || query.length > 160 || /[\r\n\0]/u.test(query)) {
+        const offset = Number(url.searchParams.get('offset') ?? 0)
+        if (!query || query.length > 160 || /[\r\n\0]/u.test(query) || !Number.isSafeInteger(offset) || offset < 0) {
           throw errorWithStatus(400, 'Enter a single-line search of up to 160 characters.')
         }
         const controller = new AbortController()
         const abort = () => controller.abort()
         res.once('close', abort)
         try {
-          const result = await searchSkillContents((await catalog()).skills, query, controller.signal)
+          const result = await searchSkillContents((await catalog()).skills, query, controller.signal, offset)
           if (!res.destroyed) return send(res, 200, result)
           return
         } catch {

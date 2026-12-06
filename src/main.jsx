@@ -1,19 +1,22 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
-import { CircleAlert, FolderTree, LoaderCircle, Network, RefreshCw, Search, Settings2, Terminal } from 'lucide-react'
+import { CircleAlert, FolderTree, LoaderCircle, Network, Plug, RefreshCw, Search, Settings2, Terminal } from 'lucide-react'
 import '@/index.css'
 import logoUrl from '@/assets/tree-of-skills-logo.png'
 import { AgentDialog, SearchDialog, SettingsDialog, SkillDialog, activeRun } from '@/components/dialogs'
 import { CommunityView } from '@/components/community-view'
 import { FilesystemView } from '@/components/filesystem-view'
+import { McpView } from '@/components/mcp-view'
 import { SourceMark } from '@/components/skill-row'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { parseCommunities, resolveCommunities } from '@/lib/community-markdown'
+import { withMcpBranch, withMcpFiles } from '@/lib/mcp-tree'
 import { cn } from '@/lib/utils'
 
 const empty = { tree: [], skills: [], warnings: [], markdown: '' }
+const emptyMcp = { servers: [], warnings: [], loading: true, busy: '', error: '' }
 const desktopLayout = window.matchMedia('(min-width: 1024px)')
 import.meta.glob('./design-system.local/fonts.css', { eager: true })
 
@@ -38,16 +41,47 @@ function App() {
   const [modal, setModal] = useState(null)
   const [skill, setSkill] = useState(null)
   const [job, setJob] = useState({ phase: 'idle' })
+  const [mcp, setMcp] = useState(emptyMcp)
   const isDesktop = useSyncExternalStore(subscribeToDesktopLayout, () => desktopLayout.matches)
   const refreshId = useRef(0)
+  const mcpRequest = useRef(0)
+  const changingMcp = useRef(false)
   const { tree, skills, warnings, markdown, graphError, graphRevision, scannedAt } = catalog ?? empty
   const groups = useMemo(() => resolveCommunities(graphError ? [] : parseCommunities(markdown), skills), [markdown, skills, graphError])
+  const graphGroups = useMemo(() => withMcpBranch(groups, mcp.servers), [groups, mcp.servers])
+  const filesystem = useMemo(() => withMcpFiles(tree, mcp.servers), [tree, mcp.servers])
   const counts = useMemo(() => {
     const folders = { '.codex': 0, '.claude': 0, '.agents': 0 }
     for (const item of skills) folders[item.path.split('/', 1)[0]]++
     return folders
   }, [skills])
   const running = activeRun(job)
+
+  const loadMcp = useCallback(async () => {
+    if (changingMcp.current) return
+    const request = ++mcpRequest.current
+    try {
+      const result = await api('mcp')
+      if (request === mcpRequest.current) setMcp({ ...emptyMcp, ...result, loading: false })
+    } catch (error) {
+      if (request === mcpRequest.current) setMcp(current => ({ ...current, loading: false, error: error.message }))
+    }
+  }, [])
+
+  async function toggleMcp(server) {
+    if (changingMcp.current) return
+    changingMcp.current = true
+    mcpRequest.current++
+    setMcp(current => ({ ...current, busy: server.id, error: '' }))
+    try {
+      const result = await api('mcp', { method: 'PUT', body: { id: server.id, enabled: !server.enabled, revision: server.revision } })
+      setMcp({ ...emptyMcp, ...result, loading: false })
+    } catch (error) {
+      setMcp(current => ({ ...current, busy: '', error: error.message }))
+    } finally {
+      changingMcp.current = false
+    }
+  }
 
   const refresh = useCallback(async (rescan = true) => {
     const requestId = ++refreshId.current
@@ -65,10 +99,11 @@ function App() {
 
   useEffect(() => {
     void refresh()
+    void loadMcp()
     const controller = new AbortController()
     api('agent', { signal: controller.signal }).then(setJob).catch(() => {})
     return () => controller.abort()
-  }, [refresh])
+  }, [refresh, loadMcp])
 
   useEffect(() => {
     if (!running) return
@@ -134,7 +169,7 @@ function App() {
           variant="ghost"
           size="icon"
           className="col-start-3"
-          onClick={() => void refresh()}
+          onClick={() => { void refresh(); void loadMcp() }}
           disabled={loading}
           aria-label="Rescan installed skills"
           title="Rescan installed skills"
@@ -146,9 +181,10 @@ function App() {
       <Tabs defaultValue="communities" orientation={isDesktop ? 'vertical' : 'horizontal'} className="min-h-dvh">
         <aside className="workspace-sidebar">
           <WorkspaceBrand className="hidden h-(--ds-navbar-height) shrink-0 px-4 lg:flex" />
-          <TabsList aria-label="Workspace views" className="flex min-w-0 flex-1 gap-1 lg:w-full lg:flex-none lg:flex-col lg:items-stretch">
+          <TabsList aria-label="Workspace views" className="flex min-w-0 flex-1 gap-1 overflow-x-auto lg:w-full lg:flex-none lg:flex-col lg:items-stretch">
             <TabsTab value="communities" className="workspace-tab"><Network aria-hidden="true" className="size-4 shrink-0" />Graph</TabsTab>
             <TabsTab value="filesystem" className="workspace-tab"><FolderTree aria-hidden="true" className="size-4 shrink-0" />Filesystem</TabsTab>
+            <TabsTab value="mcp" className="workspace-tab"><Plug aria-hidden="true" className="size-4 shrink-0" />MCP</TabsTab>
           </TabsList>
           <div className="hidden px-1 lg:block">
             <h2 className="mb-2 flex items-center justify-between gap-2 px-3 text-xs font-bold">Skill sources <span className="text-[11px] font-medium text-muted-foreground tabular-nums">{skills.length.toLocaleString()}</span></h2>
@@ -180,11 +216,12 @@ function App() {
           <div className="mx-auto max-w-(--ds-content-max-width)">
             {problem && <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-destructive/35 bg-destructive/10 p-3 text-sm text-destructive"><CircleAlert aria-hidden="true" className="size-4 shrink-0" />{problem}<Button size="sm" variant="outline" className="ml-auto" onClick={() => void refresh()}>Retry</Button></p>}
             <TabsPanel value="communities" keepMounted className="outline-none">
-              {catalog ? <CommunityView {...{ groups, skills, graphError, graphRevision }} onOpenSkill={openSkill} onSaveNode={saveGraphNode} onRun={openAgent} /> : pageState}
+              {catalog ? <CommunityView groups={graphGroups} {...{ skills, graphError, graphRevision, mcp, toggleMcp }} onOpenSkill={openSkill} onSaveNode={saveGraphNode} onRun={openAgent} /> : pageState}
             </TabsPanel>
             <TabsPanel value="filesystem" keepMounted className="outline-none">
-              {catalog ? <FilesystemView {...{ tree, skills, warnings }} onOpenSkill={openSkill} /> : pageState}
+              {catalog ? <FilesystemView tree={filesystem} {...{ skills, warnings, mcp, toggleMcp }} onOpenSkill={openSkill} /> : pageState}
             </TabsPanel>
+            <TabsPanel value="mcp" className="outline-none"><McpView {...mcp} onToggle={toggleMcp} /></TabsPanel>
             {catalog && <footer className="mt-3.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
               <span>{skills.length.toLocaleString()} indexed skill paths</span>
               <span>{loading ? 'Scanning…' : `Scanned at ${date}`}</span>

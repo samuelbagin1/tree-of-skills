@@ -59,7 +59,7 @@ export function layoutSkillGraph(groups, group, topic, count) {
 
   const groupColumnHeight = groups.length * (columns.community.height + gap) - gap
   const rootY = margin + Math.max(0, (groupColumnHeight - columns.library.height) / 2)
-  const root = node('library', { id: 'library', name: 'All skills', size: count }, rootY)
+  const root = node('library', { id: 'library', name: groups.some(item => item.id === 'mcp-servers') ? 'Library' : 'All skills', size: count }, rootY)
   const communityNodes = addChildren('community', root, groups, margin)
   const openedGroup = communityNodes.find(item => item.id === group?.id)
   const topics = group?.topics ?? []

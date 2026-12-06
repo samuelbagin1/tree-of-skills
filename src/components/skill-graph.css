@@ -213,7 +213,7 @@
 }
 
 .skill-graph-node[aria-expanded='true'] svg { color: var(--ring); }
-.skill-graph-node[data-graph-node='skill'] svg { width: 13px; height: 13px; }
+.skill-graph-node:is([data-graph-node='skill'], [data-graph-node='mcp']) svg { width: 13px; height: 13px; }
 .skill-graph-node-detail { margin-inline-start: auto; }
 
 .skill-graph-node-text {
@@ -229,7 +229,7 @@
   -webkit-line-clamp: 2;
 }
 
-.skill-graph-node[data-graph-node='skill'] .skill-graph-node-name { -webkit-line-clamp: 1; }
+.skill-graph-node:is([data-graph-node='skill'], [data-graph-node='mcp']) .skill-graph-node-name { -webkit-line-clamp: 1; }
 
 .skill-graph-node-origin {
   display: block;

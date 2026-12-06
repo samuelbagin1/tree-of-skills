@@ -197,3 +197,10 @@
 .markdown pre code { @apply bg-transparent p-0; }
 .markdown blockquote { @apply border-l-2 border-primary/40 pl-3 italic; }
 .markdown hr { @apply my-4; }
+
+.markdown-table-scroll { @apply mb-4 overflow-x-auto rounded-lg border; }
+.markdown table { @apply w-full border-collapse text-sm; }
+.markdown :is(th, td) { @apply min-w-24 border-b border-r px-3 py-2 align-top; }
+.markdown th { @apply bg-secondary font-semibold text-foreground; }
+.markdown :is(th, td):last-child { @apply border-r-0; }
+.markdown tr:last-child td { @apply border-b-0; }

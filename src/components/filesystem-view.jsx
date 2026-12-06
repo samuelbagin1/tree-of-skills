@@ -3,6 +3,7 @@ import { ChevronRight, FileText, Folder, FolderOpen, FolderTree, Link2, Search }
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { McpServerList } from '@/components/mcp-view'
 import { SkillPreview } from '@/components/skill-preview'
 import { SourceMark } from '@/components/skill-row'
 import { cn } from '@/lib/utils'
@@ -23,7 +24,7 @@ function TreeRow({ node, depth, expanded, collapsedMatches, selected, matches, o
   const Icon = node.kind === 'link' ? Link2 : folder ? (open ? FolderOpen : Folder) : FileText
   const skill = skillById.get(node.skillId)
   const count = counts.get(node.id)
-  const source = depth === 0 && node.id !== 'shared' ? node.id : null
+  const source = depth === 0 ? node.source ?? (['codex', 'claude'].includes(node.id) ? node.id : null) : null
 
   return (
     <li>
@@ -43,6 +44,7 @@ function TreeRow({ node, depth, expanded, collapsedMatches, selected, matches, o
         <span className="truncate font-mono" title={node.name}>{node.name}</span>
         {node.link && node.kind !== 'link' && <Link2 aria-label="Symbolic link" className="size-3 shrink-0 text-muted-foreground" />}
         {folder && (skill || count > 0) && <span aria-hidden="true" className="ml-auto shrink-0 font-mono text-[9px] text-muted-foreground">{skill ? 'SKILL' : count.toLocaleString()}</span>}
+        {node.mcpIds && <span className="ml-auto shrink-0 font-mono text-[9px] text-muted-foreground">MCP</span>}
       </button>
       {open && <ul>
         {node.children.map(child => <TreeRow key={child.id} node={child} depth={depth + 1} {...{ expanded, collapsedMatches, selected, matches, onToggle, onSelect, skillById, counts }} />)}
@@ -51,7 +53,7 @@ function TreeRow({ node, depth, expanded, collapsedMatches, selected, matches, o
   )
 }
 
-export function FilesystemView({ tree, skills, warnings, onOpenSkill }) {
+export function FilesystemView({ tree, skills, warnings, mcp, toggleMcp, onOpenSkill }) {
   const [query, setQuery] = useState('')
   const [source, setSource] = useState('all')
   const [selectedId, setSelectedId] = useState(null)
@@ -71,11 +73,12 @@ export function FilesystemView({ tree, skills, warnings, onOpenSkill }) {
     tree.forEach(count)
     return { counts, nodesById }
   }, [tree])
-  const roots = tree.filter(node => source === 'all' || node.id === source || (source === 'codex' && node.id === 'shared'))
+  const roots = tree.filter(node => source === 'all' || node.id === source || node.source === source || (source === 'codex' && node.id === 'shared'))
   const matches = query.trim().toLowerCase()
   const displayed = matches ? filterTree(roots, matches, skillById) : roots
   const selected = nodesById.get(selectedId)
   const selectedSkill = skillById.get(selected?.skillId)
+  const selectedMcp = selected?.mcpIds && mcp.servers.filter(server => selected.mcpIds.includes(server.id))
 
   function toggle(id, searching) {
     const update = searching ? setCollapsedMatches : setExpanded
@@ -91,7 +94,7 @@ export function FilesystemView({ tree, skills, warnings, onOpenSkill }) {
     <div className="space-y-5 lg:space-y-6">
       <section>
         <h1 className="font-title text-[22px] leading-[1.12] font-bold tracking-[-0.03em] sm:text-[28px] xl:text-[36px]">Filesystem</h1>
-        <p className="mt-3 text-[13px] leading-5 text-muted-foreground sm:text-sm">Browse installed skills and their files in the folders where they live.</p>
+        <p className="mt-3 text-[13px] leading-5 text-muted-foreground sm:text-sm">Browse installed skills and MCP configuration files in their local folders.</p>
       </section>
       <Card className="gap-0 overflow-hidden rounded-panel border-0 bg-card py-0 shadow-none ring-0">
         <header className="flex flex-wrap items-center justify-between gap-3 px-7 pt-7 pb-4 sm:px-10">
@@ -120,9 +123,11 @@ export function FilesystemView({ tree, skills, warnings, onOpenSkill }) {
                   {selected.kind === 'directory' ? <FolderOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
                   <h2 className="min-w-0 font-title text-lg leading-tight font-bold wrap-anywhere">{selected.name}</h2>
                 </div>
-                <p className="font-mono text-xs leading-5 wrap-anywhere text-muted-foreground">~/{selected.path}</p>
+                <p className="font-mono text-xs leading-5 wrap-anywhere text-muted-foreground">{selected.displayPath ?? `~/${selected.path}`}</p>
                 {selected.link && <p className="flex items-start gap-2 text-xs leading-5 wrap-anywhere text-muted-foreground"><Link2 aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{selected.link}</p>}
               </div>
+              {selectedMcp && <McpServerList servers={selectedMcp} onToggle={toggleMcp} busy={mcp.busy} />}
+              {selectedMcp && mcp.error && <p role="alert" className="text-sm text-destructive">{mcp.error}</p>}
               {selected.children && <p className="text-xs text-muted-foreground">{selected.children.length} entries</p>}
             </div> : <div className="flex flex-col items-start gap-2 text-muted-foreground">
               <FolderTree aria-hidden="true" className="size-5" />

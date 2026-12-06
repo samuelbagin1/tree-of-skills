@@ -9,7 +9,7 @@ import { SkillRow, SourceBadge, SourceMark } from '@/components/skill-row'
 
 export const activeRun = job => ['starting', 'running', 'saving'].includes(job.phase)
 const cliNames = { claude: 'Claude Code CLI', codex: 'Codex CLI' }
-const ReactMarkdown = lazy(() => import('react-markdown'))
+const SkillMarkdown = lazy(() => import('@/components/skill-markdown'))
 
 function ErrorText({ children }) {
   return <p role="alert" className="flex items-start gap-2 whitespace-pre-wrap rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs leading-5 break-words text-destructive"><CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{children}</p>
@@ -125,6 +125,7 @@ export function AgentDialog({ open, onOpenChange, job, onUpdate }) {
 export function SearchDialog({ open, onOpenChange, skills, onOpenSkill }) {
   const [query, setQuery] = useState('')
   const [grep, setGrep] = useState(null)
+  const [morePending, setMorePending] = useState(false)
   const search = query.trim()
   const nameMatches = useMemo(() => {
     const terms = search.toLowerCase().split(/\s+/u).filter(Boolean)
@@ -153,10 +154,25 @@ export function SearchDialog({ open, onOpenChange, skills, onOpenSkill }) {
     onOpenSkill(item)
   }
 
+  async function loadMore() {
+    setMorePending(true)
+    const offset = grepMatches.nextOffset
+    try {
+      const page = await api(`search?q=${encodeURIComponent(search)}&offset=${offset}`)
+      setGrep(current => current?.query === search && current.nextOffset === offset ? {
+        query: search, ...page, results: [...current.results, ...page.results],
+      } : current)
+    } catch (error) {
+      setGrep(current => current?.query === search ? { ...current, moreError: error.message } : current)
+    } finally {
+      setMorePending(false)
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={value => { if (!value) { setQuery(''); setGrep(null) } onOpenChange(value) }}>
       <DialogContent className="max-h-[84dvh] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden sm:max-w-2xl">
-        <DialogHeader><DialogTitle>Find a skill</DialogTitle><DialogDescription>Search skill names and run a case-insensitive grep across installed SKILL.md files.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Find a skill</DialogTitle><DialogDescription>Search skill names and references in installed SKILL.md files.</DialogDescription></DialogHeader>
         <label className="relative"><Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input autoFocus type="search" maxLength={160} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
             const match = nameMatches[0] ?? grepMatches?.results?.[0]
@@ -174,19 +190,15 @@ export function SearchDialog({ open, onOpenChange, skills, onOpenSkill }) {
             <h3 id="search-grep-heading" className="px-2.5 pb-1 text-sm font-bold">Grep matches</h3>
             {!grepMatches ? <p role="status" className="px-2.5 text-xs text-muted-foreground">Searching skill content…</p>
               : grepMatches.error ? <ErrorText>{grepMatches.error}</ErrorText>
-                : grepMatches.results.length ? <ul>{grepMatches.results.map(skill => <SkillRow key={skill.id} skill={skill} showPath excerpt={`Line ${skill.line} · ${skill.excerpt}`} onOpen={openMatch} />)}</ul>
+                : grepMatches.results.length ? <ul>{grepMatches.results.map(skill => <SkillRow key={skill.id} skill={skill} showPath excerpt={skill.line ? `Line ${skill.line} · ${skill.excerpt}` : skill.excerpt} onOpen={openMatch} />)}</ul>
                   : <p role="status" className="px-2.5 text-xs text-muted-foreground">No matching lines in SKILL.md files.</p>}
-            {grepMatches?.hasMore && <p className="px-2.5 text-xs text-muted-foreground">Showing the first 50 matching files.</p>}
+            {grepMatches?.moreError && <ErrorText>{grepMatches.moreError}</ErrorText>}
+            {grepMatches?.hasMore && <Button type="button" variant="outline" size="sm" disabled={morePending} onClick={loadMore}>{morePending ? 'Searching…' : 'Show more grep matches'}</Button>}
           </section>}
         </div>
       </DialogContent>
     </Dialog>
   )
-}
-
-const markdownComponents = {
-  img: ({ alt }) => alt ? <span>{alt}</span> : null,
-  a: ({ children }) => <span className="text-primary">{children}</span>,
 }
 
 function SkillDetail({ skill }) {
@@ -231,7 +243,7 @@ function SkillDetail({ skill }) {
             ) : (
               <div className="markdown wrap-anywhere">
                 <Suspense fallback={<p role="status">Rendering Markdown…</p>}>
-                  <ReactMarkdown components={markdownComponents}>{result.markdown.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '')}</ReactMarkdown>
+                  <SkillMarkdown>{result.markdown.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '')}</SkillMarkdown>
                 </Suspense>
               </div>
             )}
