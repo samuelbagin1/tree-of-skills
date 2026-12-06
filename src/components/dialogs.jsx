@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Check, CircleAlert, Copy, FileText, LoaderCircle, Search, Terminal } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -68,7 +68,7 @@ export function SettingsDialog({ open, onOpenChange }) {
             <span className="font-mono text-[10px] text-muted-foreground">data/agent.md</span>
           </label>
           {error && <ErrorText>{error}</ErrorText>}
-          {notice && <p role="status" className="flex items-center gap-1.5 text-xs text-[#a2dac5]"><Check className="size-3.5" aria-hidden="true" />{notice}</p>}
+          {notice && <p role="status" className="flex items-center gap-1.5 text-xs text-success"><Check className="size-3.5" aria-hidden="true" />{notice}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setReload(value => value + 1)}>Reload from disk</Button>
             <Button disabled={!saved || !draft.trim() || saved.markdown === draft || busy}>{busy ? 'Saving…' : 'Save prompt'}</Button>
@@ -113,7 +113,7 @@ export function AgentDialog({ open, onOpenChange, job, onUpdate }) {
           ))}
         </div>
         {running && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle aria-hidden="true" className="size-4 animate-spin text-primary" />{job.phase === 'saving' ? 'Saving the community graph…' : `Running ${cliNames[job.provider]}…`}</p>}
-        {job.phase === 'succeeded' && <p role="status" className="flex items-center gap-2 text-sm text-[#a2dac5]"><Check className="size-4" aria-hidden="true" />Community map updated for {job.skills} skill paths.</p>}
+        {job.phase === 'succeeded' && <p role="status" className="flex items-center gap-2 text-sm text-success"><Check className="size-4" aria-hidden="true" />Community map updated for {job.skills} skill paths.</p>}
         {job.phase === 'cancelled' && <p role="status" className="text-sm text-muted-foreground">Curator run cancelled.</p>}
         {(error || job.phase === 'failed') && <ErrorText>{error || job.message}</ErrorText>}
         {running && job.phase !== 'saving' && <DialogFooter><Button variant="outline" disabled={busy} onClick={() => request()}>Cancel run</Button></DialogFooter>}
@@ -153,20 +153,15 @@ const markdownComponents = {
   a: ({ children }) => <span className="text-primary">{children}</span>,
 }
 
-export function SkillDialog({ skill, onClose }) {
+function SkillDetail({ skill }) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [raw, setRaw] = useState(false)
   const [copied, setCopied] = useState(false)
-  const id = skill?.id
+  const { id } = skill
 
   useEffect(() => {
-    if (!id) return
     const controller = new AbortController()
-    setResult(null)
-    setError('')
-    setRaw(false)
-    setCopied(false)
     api(`skill?id=${encodeURIComponent(id)}`, { signal: controller.signal }).then(setResult).catch(failure => {
       if (!controller.signal.aborted) setError(failure.message)
     })
@@ -174,29 +169,59 @@ export function SkillDialog({ skill, onClose }) {
   }, [id])
 
   return (
+    <>
+      <DialogHeader className="min-w-0 pr-10 text-left">
+        <SourceBadge source={skill.source} />
+        <DialogTitle className="font-title text-2xl leading-tight font-bold wrap-anywhere sm:text-[28px]">{skill.name}</DialogTitle>
+        <p className="font-mono text-xs leading-5 wrap-anywhere text-muted-foreground">~/{skill.path}</p>
+      </DialogHeader>
+      <div className="min-h-0 min-w-0 space-y-4 overflow-auto">
+        <DialogDescription className="text-[15px] leading-6 wrap-anywhere">
+          {(result?.description ?? skill.description) || 'No description provided.'}
+        </DialogDescription>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" disabled={!result} aria-pressed={raw} onClick={() => setRaw(value => !value)}><Terminal aria-hidden="true" />{raw ? 'Read Markdown' : 'View source'}</Button>
+          <Button variant="ghost" size="sm" onClick={async () => {
+            try { await navigator.clipboard.writeText(`~/${skill.path}`); setCopied(true) }
+            catch { setError('Could not copy the path. You can select it above.') }
+          }}><Copy aria-hidden="true" />{copied ? 'Copied' : 'Copy path'}</Button>
+        </div>
+        <div className="min-h-24 min-w-0 rounded-xl bg-background p-4 text-sm leading-6 text-muted-foreground sm:p-6">
+          {error && <ErrorText>{error}</ErrorText>}
+          {result ? <>
+            {result.truncated && <p className="mb-3 text-xs text-muted-foreground">Showing the first 512 KB of this file.</p>}
+            {raw ? (
+              <pre className="font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere">{result.markdown}</pre>
+            ) : (
+              <div className="markdown wrap-anywhere">
+                <Suspense fallback={<p role="status">Rendering Markdown…</p>}>
+                  <ReactMarkdown components={markdownComponents}>{result.markdown.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '')}</ReactMarkdown>
+                </Suspense>
+              </div>
+            )}
+          </> : !error && <p role="status">Loading SKILL.md…</p>}
+        </div>
+      </div>
+    </>
+  )
+}
+
+export function SkillDialog({ skill, onClose }) {
+  const trigger = useRef(null)
+
+  return (
     <Dialog open={Boolean(skill)} onOpenChange={open => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[90dvh] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden sm:max-w-2xl">
-        {skill && <>
-          <DialogHeader className="min-w-0 pr-5">
-            <div className="flex items-center justify-center gap-2 sm:justify-start"><SourceMark source={skill.source} /><SourceBadge source={skill.source} /></div>
-            <DialogTitle className="wrap-anywhere">{skill.name}</DialogTitle>
-            <DialogDescription className="font-mono text-[11px] leading-5 break-all">~/{skill.path}</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" disabled={!result} aria-pressed={raw} onClick={() => setRaw(value => !value)}><Terminal />{raw ? 'Read Markdown' : 'View source'}</Button>
-            <Button variant="ghost" size="sm" onClick={async () => {
-              try { await navigator.clipboard.writeText(`~/${skill.path}`); setCopied(true) }
-              catch { setError('Could not copy the path. You can select it above.') }
-            }}><Copy />{copied ? 'Copied' : 'Copy path'}</Button>
-          </div>
-          <div className="min-h-24 min-w-0 overflow-auto rounded-lg border bg-card p-4 text-sm leading-6 text-muted-foreground">
-            {error && <ErrorText>{error}</ErrorText>}
-            {result ? <>
-              {result.truncated && <p className="mb-3 text-xs text-muted-foreground">Showing the first 512 KB of this file.</p>}
-              {raw ? <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5">{result.markdown}</pre> : <div className="markdown wrap-anywhere"><Suspense fallback={<p role="status">Rendering Markdown…</p>}><ReactMarkdown components={markdownComponents}>{result.markdown.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '')}</ReactMarkdown></Suspense></div>}
-            </> : !error && <p role="status">Loading SKILL.md…</p>}
-          </div>
-        </>}
+      <DialogContent
+        className="max-h-[min(84dvh,calc(100dvh-2rem))] grid-rows-[auto_minmax(0,1fr)] gap-5 overflow-hidden rounded-xl border-0 bg-card p-5 sm:max-w-[min(60rem,calc(100%-2rem))] sm:rounded-panel sm:p-10"
+        onOpenAutoFocus={() => { trigger.current = document.activeElement }}
+        onCloseAutoFocus={event => {
+          if (trigger.current instanceof HTMLElement && trigger.current.isConnected) {
+            event.preventDefault()
+            trigger.current.focus()
+          }
+        }}
+      >
+        {skill && <SkillDetail key={skill.id} skill={skill} />}
       </DialogContent>
     </Dialog>
   )

@@ -22,10 +22,12 @@ Open <http://127.0.0.1:4173>. For development, run `npm run dev`. The normal ser
 
 On a fresh checkout, use `npm run seed` once to generate the starter graph from your own skill library, or choose **Run curator** in the dashboard. The generated graph and any edits to the curator prompt are stored locally under `data/` and ignored by Git.
 
+The interface uses the AstraUltra dark design tokens. To use the optional Helvetica Now fonts from your local design-system package, place its `fonts.css` and referenced font files together in `src/design-system.local/` before building. Git ignores that directory, and builds without it use the system font stack.
+
 ## Browse the library
 
-- **Filesystem** scans your home directory on page load. It shows `~/.codex/skills`, `~/.claude/skills`, the skill-bearing paths in their plugin caches, and the shared Codex directory `~/.agents/skills`. Skill links are followed and appear at their installed paths. Cached copies have their own entries. Supporting files appear under the folders that contain them. Select **Rescan installed skills** in the header to pick up additions and removals during a session.
-- **Communities** renders `data/communities.md` as a tree. Select a community, then a topic, then a skill to preview its `SKILL.md`. New paths appear under **Unassigned** until they are classified. Use **Find a skill** or `⌘K` / `Ctrl+K` to search the whole inventory.
+- **Filesystem** scans your home directory on page load. It shows `~/.codex/skills`, `~/.claude/skills`, the skill-bearing paths in their plugin caches, and the shared Codex directory `~/.agents/skills`. Skill links and cached copies appear at their installed paths. Select a `SKILL.md` file to read its description in the side pane, then choose **Detail** for the full file. Select **Rescan installed skills** in the header to pick up additions and removals during a session.
+- **Graph** renders `data/communities.md` as a pannable tree. Select a community and topic to reveal the connected skill nodes. Select a skill to read its `SKILL.md`. New paths appear under **Unassigned** until they are classified. Use the search in the navbar or `⌘K` / `Ctrl+K` to search the whole inventory.
 
 ## Run the curator
 
