@@ -7,7 +7,7 @@ const port = Number(process.env.SKILL_DASHBOARD_PORT ?? 4173)
 const host = '127.0.0.1'
 const shutdown = new AbortController()
 const api = createApi({ signal: shutdown.signal })
-const types = { js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', woff: 'font/woff' }
+const types = { js: 'text/javascript', css: 'text/css', png: 'image/png', woff2: 'font/woff2', woff: 'font/woff', otf: 'font/otf' }
 try {
   await readFile(new URL('index.html', dist))
 } catch {
@@ -22,7 +22,7 @@ const server = createServer((req, res) => {
   }
   void api(req, res, async () => {
     const pathname = new URL(req.url, `http://${host}`).pathname
-    const asset = pathname.match(/^\/assets\/([\w.-]+\.(js|css|woff2?))$/u)
+    const asset = pathname.match(/^\/assets\/([\w.-]+\.(js|css|png|woff2?|otf))$/u)
     if ((!asset && pathname !== '/') || !['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(404).end()
       return

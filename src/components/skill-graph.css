@@ -1,0 +1,237 @@
+.skill-graph-view {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.skill-graph-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+
+.skill-graph-header h1 {
+  margin: 0;
+  font-size: clamp(22px, 3vw, 36px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+
+.skill-graph-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 9px 0 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.skill-graph-metrics > div {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 5px;
+}
+
+.skill-graph-metrics > div + div {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 16px;
+}
+
+.skill-graph-metrics dd {
+  margin: 0;
+  color: var(--foreground);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-graph-panel {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--ds-radius-panel, 3rem);
+  background: var(--card);
+}
+
+.skill-graph-toolbar {
+  min-height: 54px;
+  padding: 8px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.skill-graph-toolbar p,
+.skill-graph-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.skill-graph-toolbar p svg {
+  width: 15px;
+  height: 15px;
+}
+
+.skill-graph-swipe-hint { display: none; }
+
+.skill-graph-controls > span {
+  min-width: 3em;
+  color: var(--foreground);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-graph-viewport {
+  position: relative;
+  width: 100%;
+  height: max(410px, calc(100dvh - 256px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  user-select: none;
+  cursor: grab;
+  background: var(--muted);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.skill-graph-viewport[data-dragging='true'],
+.skill-graph-viewport[data-dragging='true'] .skill-graph-node {
+  cursor: grabbing;
+}
+
+.skill-graph-viewport:focus-visible { outline-offset: -3px; }
+
+.skill-graph-bounds {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+  overflow: hidden;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--border) 68%, transparent) 0.75px, transparent 0.85px);
+  background-size: 20px 20px;
+}
+
+.skill-graph-world {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: top left;
+}
+
+.skill-graph-levels span {
+  position: absolute;
+  top: 9px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+}
+
+.skill-graph-connections {
+  position: absolute;
+  inset: 0 auto auto 0;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: color-mix(in srgb, var(--muted-foreground) 47%, var(--border));
+  stroke-width: 1.15px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.skill-graph-connections [data-active='true'] { stroke: var(--ring); }
+
+.skill-graph-node {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--ds-radius-lg, 12px);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.skill-graph-node:hover,
+.skill-graph-node[aria-expanded='true'] { background: var(--secondary); }
+.skill-graph-node[aria-expanded='true'] { border-color: var(--ring); }
+.skill-graph-node[data-graph-node='library'] { border-radius: var(--ds-radius-pill, 9999px); }
+
+.skill-graph-node svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--muted-foreground);
+  stroke-width: 1.5;
+}
+
+.skill-graph-node[aria-expanded='true'] svg { color: var(--ring); }
+.skill-graph-node[data-graph-node='skill'] svg { width: 13px; height: 13px; }
+.skill-graph-node-detail { margin-inline-start: auto; }
+
+.skill-graph-node-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.skill-graph-node-name {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.skill-graph-node[data-graph-node='skill'] .skill-graph-node-name { -webkit-line-clamp: 1; }
+
+.skill-graph-node-origin {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.skill-graph-node-count {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-graph-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  min-height: 410px;
+  padding: 24px;
+  text-align: center;
+}
+
+.skill-graph-empty svg { margin-bottom: 5px; color: var(--ring); }
+
+@media (width < 640px) {
+  .skill-graph-metrics { gap: 5px 9px; }
+  .skill-graph-metrics > div + div { padding-inline-start: 9px; }
+  .skill-graph-toolbar { padding-inline: 23px; }
+  .skill-graph-viewport { height: max(410px, calc(100dvh - 280px)); }
+}
+
+@media (pointer: coarse) {
+  .skill-graph-drag-hint { display: none; }
+  .skill-graph-swipe-hint { display: inline; }
+}

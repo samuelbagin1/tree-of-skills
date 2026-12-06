@@ -9,3 +9,4 @@ dist/
 /macos/.swift-cache/
 /data/agent.md
 /data/communities.md
+/src/design-system.local/
