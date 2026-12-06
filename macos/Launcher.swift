@@ -153,44 +153,30 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 }
 
-private func makeIcon(at destination: URL) throws {
+private func makeIcon(from source: URL, at destination: URL) throws {
+    guard let artwork = NSImage(contentsOf: source) else { throw CocoaError(.fileReadCorruptFile) }
+
     func integer(_ value: Int) -> Data {
         var bytes = UInt32(value).bigEndian
         return withUnsafeBytes(of: &bytes) { Data($0) }
     }
     var icons = Data()
     for (size, type) in [(128, "ic07"), (256, "ic08"), (512, "ic09"), (1024, "ic10")] {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
+                                           bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                           colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
         NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
         let transform = NSAffineTransform()
         transform.scale(by: CGFloat(size) / 128)
         transform.concat()
-        let background = NSBezierPath(roundedRect: NSRect(x: 7, y: 7, width: 114, height: 114), xRadius: 28, yRadius: 28)
-        NSColor(srgbRed: 0.16, green: 0.13, blue: 0.24, alpha: 1).setFill()
-        background.fill()
-        NSColor(srgbRed: 0.44, green: 0.37, blue: 0.62, alpha: 1).setStroke()
-        background.lineWidth = 2
-        background.stroke()
-        NSColor(srgbRed: 0.80, green: 0.72, blue: 1, alpha: 1).setStroke()
-        let branches = NSBezierPath()
-        branches.lineWidth = 4
-        branches.lineCapStyle = .round
-        branches.lineJoinStyle = .round
-        branches.move(to: NSPoint(x: 64, y: 80))
-        branches.line(to: NSPoint(x: 64, y: 60))
-        branches.move(to: NSPoint(x: 39, y: 48))
-        branches.line(to: NSPoint(x: 39, y: 60))
-        branches.line(to: NSPoint(x: 89, y: 60))
-        branches.line(to: NSPoint(x: 89, y: 48))
-        branches.stroke()
-        for (x, y) in [(64, 87), (39, 39), (89, 39)] {
-            let node = NSBezierPath(ovalIn: NSRect(x: x - 8, y: y - 8, width: 16, height: 16))
-            node.lineWidth = 4
-            node.stroke()
-        }
+        let frame = NSRect(x: 7, y: 7, width: 114, height: 114)
+        NSBezierPath(roundedRect: frame, xRadius: 28, yRadius: 28).addClip()
+        artwork.draw(in: frame)
         NSGraphicsContext.restoreGraphicsState()
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
             throw CocoaError(.fileWriteUnknown)
@@ -209,8 +195,8 @@ private func makeIcon(at destination: URL) throws {
 struct TreeOfSkillsApp {
     @MainActor
     static func main() throws {
-        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--make-icon" {
-            try makeIcon(at: URL(fileURLWithPath: CommandLine.arguments[2]))
+        if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--make-icon" {
+            try makeIcon(from: URL(fileURLWithPath: CommandLine.arguments[2]), at: URL(fileURLWithPath: CommandLine.arguments[3]))
             return
         }
         let app = NSApplication.shared

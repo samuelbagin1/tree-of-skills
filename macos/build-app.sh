@@ -7,7 +7,7 @@ stage=$(mktemp -d "$project/macos/.build.XXXXXX")
 trap 'rm -rf "$stage"' EXIT HUP INT TERM
 
 /usr/bin/swiftc -parse-as-library -O -module-cache-path "$project/macos/.swift-cache" "$project/macos/Launcher.swift" -o "$stage/TreeOfSkills"
-"$stage/TreeOfSkills" --make-icon "$stage/AppIcon.icns"
+"$stage/TreeOfSkills" --make-icon "$project/src/assets/tree-of-skills-logo.png" "$stage/AppIcon.icns"
 cp "$project/macos/Info.plist" "$stage/Info.plist"
 /usr/bin/plutil -insert TreeOfSkillsProjectPath -string "$project" "$stage/Info.plist"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
