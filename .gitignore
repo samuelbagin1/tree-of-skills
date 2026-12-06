@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.playwright-cli/
+.vite/
+*.tmp
+.DS_Store
+/Tree of Skills.app/
+/macos/.build.*/
+/macos/.swift-cache/
+/data/agent.md
+/data/communities.md

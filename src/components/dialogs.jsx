@@ -1,0 +1,203 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { ArrowRight, Check, CircleAlert, Copy, FileText, LoaderCircle, Search, Terminal } from 'lucide-react'
+import { api } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { SkillRow, SourceBadge, SourceMark } from '@/components/skill-row'
+
+export const activeRun = job => ['starting', 'running', 'saving'].includes(job.phase)
+const cliNames = { claude: 'Claude Code CLI', codex: 'Codex CLI' }
+const ReactMarkdown = lazy(() => import('react-markdown'))
+
+function ErrorText({ children }) {
+  return <p role="alert" className="flex items-start gap-2 whitespace-pre-wrap rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs leading-5 break-words text-destructive"><CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{children}</p>
+}
+
+export function SettingsDialog({ open, onOpenChange }) {
+  const [saved, setSaved] = useState(null)
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [reload, setReload] = useState(0)
+
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    setSaved(null)
+    setError('')
+    setNotice('')
+    api('prompt', { signal: controller.signal }).then(value => {
+      setSaved(value)
+      setDraft(value.markdown)
+    }).catch(() => {
+      if (!controller.signal.aborted) setError('Could not read the curator prompt from disk.')
+    })
+    return () => controller.abort()
+  }, [open, reload])
+
+  async function save(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const value = await api('prompt', { method: 'PUT', body: { markdown: draft, revision: saved.revision } })
+      setSaved(value)
+      setDraft(value.markdown)
+      setNotice('Prompt saved to disk.')
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90dvh] overflow-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Curator settings</DialogTitle>
+          <DialogDescription>Customize how the agent groups installed skills. Both CLI choices use the saved prompt.</DialogDescription>
+        </DialogHeader>
+        <form className="grid min-w-0 gap-4" onSubmit={save}>
+          <label className="grid gap-2">
+            <span className="flex items-center gap-2 text-sm font-medium"><FileText aria-hidden="true" className="size-4 text-primary" />Agent prompt</span>
+            <Textarea value={saved ? draft : ''} onChange={event => { setDraft(event.target.value); setNotice('') }} placeholder={error ? 'Prompt unavailable' : 'Loading the prompt…'} disabled={!saved || busy} spellCheck={false} rows={12} className="min-h-36 resize-y font-mono text-[12px] leading-5" />
+            <span className="font-mono text-[10px] text-muted-foreground">data/agent.md</span>
+          </label>
+          {error && <ErrorText>{error}</ErrorText>}
+          {notice && <p role="status" className="flex items-center gap-1.5 text-xs text-[#a2dac5]"><Check className="size-3.5" aria-hidden="true" />{notice}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setReload(value => value + 1)}>Reload from disk</Button>
+            <Button disabled={!saved || !draft.trim() || saved.markdown === draft || busy}>{busy ? 'Saving…' : 'Save prompt'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function AgentDialog({ open, onOpenChange, job, onUpdate }) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const running = activeRun(job)
+
+  async function request(provider) {
+    setBusy(true)
+    setError('')
+    try {
+      onUpdate(await api(provider ? 'agent' : 'agent/cancel', { method: 'POST', body: provider ? { provider } : {} }))
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={value => { setError(''); onOpenChange(value) }}>
+      <DialogContent className="max-h-[90dvh] overflow-auto">
+        <DialogHeader>
+          <DialogTitle>Run community curator</DialogTitle>
+          <DialogDescription>Choose an installed CLI. It will send skill names and descriptions to its configured model and regenerate <code className="font-mono text-xs">data/communities.md</code>.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          {Object.entries(cliNames).map(([provider, name]) => (
+            <Button key={provider} variant="outline" className="h-auto w-full justify-start gap-3 p-3 text-left" disabled={running || busy} onClick={() => request(provider)}>
+              <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted"><SourceMark source={provider} /></span>
+              <span className="min-w-0 flex-1"><span className="block">{name}</span><code className="block font-mono text-[10px] font-normal text-muted-foreground">{provider === 'codex' ? 'codex exec' : 'claude --print'}</code></span>
+              <ArrowRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            </Button>
+          ))}
+        </div>
+        {running && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle aria-hidden="true" className="size-4 animate-spin text-primary" />{job.phase === 'saving' ? 'Saving the community graph…' : `Running ${cliNames[job.provider]}…`}</p>}
+        {job.phase === 'succeeded' && <p role="status" className="flex items-center gap-2 text-sm text-[#a2dac5]"><Check className="size-4" aria-hidden="true" />Community map updated for {job.skills} skill paths.</p>}
+        {job.phase === 'cancelled' && <p role="status" className="text-sm text-muted-foreground">Curator run cancelled.</p>}
+        {(error || job.phase === 'failed') && <ErrorText>{error || job.message}</ErrorText>}
+        {running && job.phase !== 'saving' && <DialogFooter><Button variant="outline" disabled={busy} onClick={() => request()}>Cancel run</Button></DialogFooter>}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function SearchDialog({ open, onOpenChange, skills, onOpenSkill }) {
+  const [query, setQuery] = useState('')
+  const matches = useMemo(() => {
+    const terms = query.toLowerCase().trim().split(/\s+/u).filter(Boolean)
+    return terms.length ? skills.filter(skill => {
+      const text = `${skill.name} ${skill.path} ${skill.description}`.toLowerCase()
+      return terms.every(term => text.includes(term))
+    }) : skills
+  }, [query, skills])
+
+  return (
+    <Dialog open={open} onOpenChange={value => { if (!value) setQuery(''); onOpenChange(value) }}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader><DialogTitle>Find a skill</DialogTitle><DialogDescription>Search both installed libraries by name, path, or description.</DialogDescription></DialogHeader>
+        <label className="relative"><Search aria-hidden="true" className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+          <Input autoFocus type="search" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+            if (event.key === 'Enter' && matches[0]) { setQuery(''); onOpenSkill(matches[0]) }
+          }} aria-label="Search skills" placeholder="Search skills…" className="pl-8" />
+        </label>
+        <p className="text-xs text-muted-foreground" role="status">{matches.length} {matches.length === 1 ? 'result' : 'results'}{matches.length > 50 && ' · showing first 50'}</p>
+        <ul className="max-h-[45dvh] overflow-auto" aria-label="Search results">{matches.slice(0, 50).map(skill => <SkillRow key={skill.id} skill={skill} showPath onOpen={item => { setQuery(''); onOpenSkill(item) }} />)}</ul>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const markdownComponents = {
+  img: ({ alt }) => alt ? <span>{alt}</span> : null,
+  a: ({ children }) => <span className="text-primary">{children}</span>,
+}
+
+export function SkillDialog({ skill, onClose }) {
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [raw, setRaw] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const id = skill?.id
+
+  useEffect(() => {
+    if (!id) return
+    const controller = new AbortController()
+    setResult(null)
+    setError('')
+    setRaw(false)
+    setCopied(false)
+    api(`skill?id=${encodeURIComponent(id)}`, { signal: controller.signal }).then(setResult).catch(failure => {
+      if (!controller.signal.aborted) setError(failure.message)
+    })
+    return () => controller.abort()
+  }, [id])
+
+  return (
+    <Dialog open={Boolean(skill)} onOpenChange={open => { if (!open) onClose() }}>
+      <DialogContent className="max-h-[90dvh] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden sm:max-w-2xl">
+        {skill && <>
+          <DialogHeader className="min-w-0 pr-5">
+            <div className="flex items-center justify-center gap-2 sm:justify-start"><SourceMark source={skill.source} /><SourceBadge source={skill.source} /></div>
+            <DialogTitle className="wrap-anywhere">{skill.name}</DialogTitle>
+            <DialogDescription className="font-mono text-[11px] leading-5 break-all">~/{skill.path}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={!result} aria-pressed={raw} onClick={() => setRaw(value => !value)}><Terminal />{raw ? 'Read Markdown' : 'View source'}</Button>
+            <Button variant="ghost" size="sm" onClick={async () => {
+              try { await navigator.clipboard.writeText(`~/${skill.path}`); setCopied(true) }
+              catch { setError('Could not copy the path. You can select it above.') }
+            }}><Copy />{copied ? 'Copied' : 'Copy path'}</Button>
+          </div>
+          <div className="min-h-24 min-w-0 overflow-auto rounded-lg border bg-card p-4 text-sm leading-6 text-muted-foreground">
+            {error && <ErrorText>{error}</ErrorText>}
+            {result ? <>
+              {result.truncated && <p className="mb-3 text-xs text-muted-foreground">Showing the first 512 KB of this file.</p>}
+              {raw ? <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5">{result.markdown}</pre> : <div className="markdown wrap-anywhere"><Suspense fallback={<p role="status">Rendering Markdown…</p>}><ReactMarkdown components={markdownComponents}>{result.markdown.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '')}</ReactMarkdown></Suspense></div>}
+            </> : !error && <p role="status">Loading SKILL.md…</p>}
+          </div>
+        </>}
+      </DialogContent>
+    </Dialog>
+  )
+}
