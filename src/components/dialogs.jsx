@@ -124,25 +124,61 @@ export function AgentDialog({ open, onOpenChange, job, onUpdate }) {
 
 export function SearchDialog({ open, onOpenChange, skills, onOpenSkill }) {
   const [query, setQuery] = useState('')
-  const matches = useMemo(() => {
-    const terms = query.toLowerCase().trim().split(/\s+/u).filter(Boolean)
-    return terms.length ? skills.filter(skill => {
-      const text = `${skill.name} ${skill.path} ${skill.description}`.toLowerCase()
-      return terms.every(term => text.includes(term))
-    }) : skills
-  }, [query, skills])
+  const [grep, setGrep] = useState(null)
+  const search = query.trim()
+  const nameMatches = useMemo(() => {
+    const terms = search.toLowerCase().split(/\s+/u).filter(Boolean)
+    return terms.length ? skills.filter(skill => terms.every(term => skill.name.toLowerCase().includes(term))) : skills
+  }, [search, skills])
+  const grepMatches = open && grep?.query === search ? grep : null
+
+  useEffect(() => {
+    if (!open || !search) return
+    setGrep(null)
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const result = await api(`search?q=${encodeURIComponent(search)}`, { signal: controller.signal })
+        if (!controller.signal.aborted) setGrep({ query: search, ...result })
+      } catch (error) {
+        if (!controller.signal.aborted) setGrep({ query: search, error: error.message })
+      }
+    }, 170)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [open, search])
+
+  function openMatch(item) {
+    setQuery('')
+    setGrep(null)
+    onOpenSkill(item)
+  }
 
   return (
-    <Dialog open={open} onOpenChange={value => { if (!value) setQuery(''); onOpenChange(value) }}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader><DialogTitle>Find a skill</DialogTitle><DialogDescription>Search both installed libraries by name, path, or description.</DialogDescription></DialogHeader>
-        <label className="relative"><Search aria-hidden="true" className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-          <Input autoFocus type="search" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
-            if (event.key === 'Enter' && matches[0]) { setQuery(''); onOpenSkill(matches[0]) }
-          }} aria-label="Search skills" placeholder="Search skills…" className="pl-8" />
+    <Dialog open={open} onOpenChange={value => { if (!value) { setQuery(''); setGrep(null) } onOpenChange(value) }}>
+      <DialogContent className="max-h-[84dvh] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden sm:max-w-2xl">
+        <DialogHeader><DialogTitle>Find a skill</DialogTitle><DialogDescription>Search skill names and run a case-insensitive grep across installed SKILL.md files.</DialogDescription></DialogHeader>
+        <label className="relative"><Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input autoFocus type="search" maxLength={160} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+            const match = nameMatches[0] ?? grepMatches?.results?.[0]
+            if (event.key === 'Enter' && match) openMatch(match)
+          }} aria-label="Search skills" placeholder="Search skills…" className="pl-9" />
         </label>
-        <p className="text-xs text-muted-foreground" role="status">{matches.length} {matches.length === 1 ? 'result' : 'results'}{matches.length > 50 && ' · showing first 50'}</p>
-        <ul className="max-h-[45dvh] overflow-auto" aria-label="Search results">{matches.slice(0, 50).map(skill => <SkillRow key={skill.id} skill={skill} showPath onOpen={item => { setQuery(''); onOpenSkill(item) }} />)}</ul>
+        <div className="min-h-0 space-y-4 overflow-auto">
+          <section aria-labelledby="search-name-heading">
+            <h3 id="search-name-heading" className="px-2.5 pb-1 text-sm font-bold">{search ? 'Name matches' : 'Installed skills'}</h3>
+            {nameMatches.length ? <ul>{nameMatches.slice(0, 50).map(skill => <SkillRow key={skill.id} skill={skill} showPath onOpen={openMatch} />)}</ul>
+              : <p className="px-2.5 text-xs text-muted-foreground">No matching names.</p>}
+            {nameMatches.length > 50 && <p className="px-2.5 text-xs text-muted-foreground">Showing 50 of {nameMatches.length} skills.</p>}
+          </section>
+          {search && <section aria-labelledby="search-grep-heading" className="border-t pt-3">
+            <h3 id="search-grep-heading" className="px-2.5 pb-1 text-sm font-bold">Grep matches</h3>
+            {!grepMatches ? <p role="status" className="px-2.5 text-xs text-muted-foreground">Searching skill content…</p>
+              : grepMatches.error ? <ErrorText>{grepMatches.error}</ErrorText>
+                : grepMatches.results.length ? <ul>{grepMatches.results.map(skill => <SkillRow key={skill.id} skill={skill} showPath excerpt={`Line ${skill.line} · ${skill.excerpt}`} onOpen={openMatch} />)}</ul>
+                  : <p role="status" className="px-2.5 text-xs text-muted-foreground">No matching lines in SKILL.md files.</p>}
+            {grepMatches?.hasMore && <p className="px-2.5 text-xs text-muted-foreground">Showing the first 50 matching files.</p>}
+          </section>}
+        </div>
       </DialogContent>
     </Dialog>
   )

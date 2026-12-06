@@ -40,7 +40,7 @@ function App() {
   const [job, setJob] = useState({ phase: 'idle' })
   const isDesktop = useSyncExternalStore(subscribeToDesktopLayout, () => desktopLayout.matches)
   const refreshId = useRef(0)
-  const { tree, skills, warnings, markdown, graphError, scannedAt } = catalog ?? empty
+  const { tree, skills, warnings, markdown, graphError, graphRevision, scannedAt } = catalog ?? empty
   const groups = useMemo(() => resolveCommunities(graphError ? [] : parseCommunities(markdown), skills), [markdown, skills, graphError])
   const counts = useMemo(() => {
     const folders = { '.codex': 0, '.claude': 0, '.agents': 0 }
@@ -103,6 +103,10 @@ function App() {
   }, [modal, skill])
 
   const openSkill = item => { setModal(null); setSkill(item) }
+  async function saveGraphNode(update) {
+    const graph = await api('graph-node', { method: 'PUT', body: update })
+    setCatalog(current => ({ ...current, ...graph, graphError: undefined }))
+  }
   const openAgent = () => setModal('agent')
   const closeModal = open => { if (!open) setModal(null) }
   const date = scannedAt && new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(scannedAt))
@@ -147,7 +151,7 @@ function App() {
             <TabsTab value="filesystem" className="workspace-tab"><FolderTree aria-hidden="true" className="size-4 shrink-0" />Filesystem</TabsTab>
           </TabsList>
           <div className="hidden px-1 lg:block">
-            <h2 className="mb-2 px-3 text-xs font-bold">Skill sources</h2>
+            <h2 className="mb-2 flex items-center justify-between gap-2 px-3 text-xs font-bold">Skill sources <span className="text-[11px] font-medium text-muted-foreground tabular-nums">{skills.length.toLocaleString()}</span></h2>
             <div className="grid gap-1">
               {[['codex', '.codex'], ['claude', '.claude'], ['codex', '.agents']].map(([source, root]) => (
                 <div key={root} className="flex items-center gap-2.5 px-3 py-1.5">
@@ -176,7 +180,7 @@ function App() {
           <div className="mx-auto max-w-(--ds-content-max-width)">
             {problem && <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-destructive/35 bg-destructive/10 p-3 text-sm text-destructive"><CircleAlert aria-hidden="true" className="size-4 shrink-0" />{problem}<Button size="sm" variant="outline" className="ml-auto" onClick={() => void refresh()}>Retry</Button></p>}
             <TabsPanel value="communities" keepMounted className="outline-none">
-              {catalog ? <CommunityView {...{ groups, skills, graphError }} onOpenSkill={openSkill} onRun={openAgent} /> : pageState}
+              {catalog ? <CommunityView {...{ groups, skills, graphError, graphRevision }} onOpenSkill={openSkill} onSaveNode={saveGraphNode} onRun={openAgent} /> : pageState}
             </TabsPanel>
             <TabsPanel value="filesystem" keepMounted className="outline-none">
               {catalog ? <FilesystemView {...{ tree, skills, warnings }} onOpenSkill={openSkill} /> : pageState}

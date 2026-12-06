@@ -1,8 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, ArrowUpRight, Boxes, CodeXml, FileText, FolderOpen, Gamepad2, Hand,
-  Layers3, Maximize, Minus, Network, Palette, Plus, Search, Sigma, Sparkles, Workflow,
+  Layers3, Maximize, Minus, Network, Plus, Search, Sigma, Sparkles, Workflow, Palette, X,
 } from 'lucide-react'
+import { GraphEditor } from '@/components/graph-editor'
+import { SkillPreview } from '@/components/skill-preview'
 import { Button } from '@/components/ui/button'
 import { sourceLabels } from '@/components/skill-row'
 import { layoutSkillGraph } from '@/lib/skill-graph-layout'
@@ -46,9 +48,10 @@ function LibraryMetrics({ groups, skills }) {
   )
 }
 
-function GraphNode({ node, expanded, onActivate }) {
+function GraphNode({ node, expanded, selected, onActivate, onEdit }) {
   const { kind, item, name, x, y, width, height, id, parentId } = node
   const isSkill = kind === 'skill'
+  const canEdit = /^(community|topic)$/u.test(kind) && id.startsWith('community-')
   const Icon = {
     library: Boxes,
     community: communityIcons[name] ?? Network,
@@ -67,14 +70,21 @@ function GraphNode({ node, expanded, onActivate }) {
       data-parent={parentId}
       style={{ left: x, top: y, width, height }}
       aria-expanded={isSkill ? undefined : expanded}
+      aria-pressed={isSkill ? selected : undefined}
+      aria-keyshortcuts={canEdit ? 'F2' : undefined}
       aria-label={isSkill ? `${name}, ${source}, ~/${item.path}` : undefined}
-      title={isSkill ? `~/${item.path}` : name}
-      onClick={() => onActivate(node)}
+      title={isSkill ? `~/${item.path}` : [name, item.description, canEdit && 'Double-click to edit'].filter(Boolean).join('\n')}
+      onClick={event => { if (!canEdit || event.detail < 2) onActivate(node, event) }}
+      onDoubleClick={canEdit ? () => onEdit(node) : undefined}
+      onKeyDown={canEdit ? event => {
+        if (event.key === 'F2') { event.preventDefault(); onEdit(node) }
+      } : undefined}
     >
       <Icon aria-hidden="true" />
       <span className="skill-graph-node-text">
         <span className="skill-graph-node-name">{name}</span>
         {isSkill && <span className="skill-graph-node-origin">{source} · ~/{item.path}</span>}
+        {!isSkill && item.description && <span className="skill-graph-node-origin">{item.description}</span>}
       </span>
       {isSkill ? <ArrowUpRight aria-hidden="true" className="skill-graph-node-detail" /> : <span className="skill-graph-node-count">{count.toLocaleString()}</span>}
     </button>
@@ -98,19 +108,25 @@ function GraphConnections({ layout }) {
   )
 }
 
-function GraphCanvas({ groups, skills, onOpenSkill }) {
+function GraphCanvas({ groups, skills, previewedSkill, onPreview, revision, onSaveNode }) {
   const [selection, setSelection] = useState({ group: undefined, topic: undefined })
+  const [editor, setEditor] = useState(null)
   const [viewportWidth, setViewportWidth] = useState(0)
   const [manualZoom, setManualZoom] = useState(null)
   const viewport = useRef(null)
   const gesture = useRef(null)
   const suppressClick = useRef(false)
   const revealBranch = useRef(null)
+  const revealedSkill = useRef(null)
   const zoomAnchor = useRef(null)
-  const group = selection.group === null ? undefined : groups.find(group => group.name === selection.group) ?? groups[0]
-  const topic = selection.topic === null ? undefined : group?.topics.find(topic => topic.name === selection.topic) ?? group?.topics[0]
+  const geometry = useRef(null)
+  const group = selection.group === null ? undefined : groups.find(group => group.id === selection.group) ?? groups[0]
+  const topic = selection.topic === null ? undefined : group?.topics.find(topic => topic.id === selection.topic) ?? group?.topics[0]
   const layout = useMemo(() => layoutSkillGraph(groups, group, topic, skills.length), [groups, group, topic, skills.length])
   const zoom = manualZoom ?? (viewportWidth >= 700 ? fitWidth(viewportWidth, layout.width) : 1)
+  const panMargin = Math.max(120, Math.round(viewportWidth * 0.30))
+  const sceneWidth = Math.max(viewportWidth, layout.width * zoom)
+  const worldLeft = panMargin + (sceneWidth - layout.width * zoom) / 2
 
   useLayoutEffect(() => {
     const element = viewport.current
@@ -126,20 +142,32 @@ function GraphCanvas({ groups, skills, onOpenSkill }) {
   useLayoutEffect(() => {
     const element = viewport.current
     const anchor = zoomAnchor.current
-    if (anchor) {
-      element.scrollTo(anchor.worldX * zoom - anchor.x, anchor.worldY * zoom - anchor.y)
+    const previousLeft = geometry.current
+    geometry.current = worldLeft
+    if (anchor?.fit) {
+      element.scrollTo(panMargin, 0)
       zoomAnchor.current = null
+    } else if (anchor) {
+      element.scrollTo(worldLeft + anchor.worldX * zoom - anchor.x, anchor.worldY * zoom - anchor.y)
+      zoomAnchor.current = null
+    } else if (previousLeft === null) {
+      element.scrollLeft = panMargin
+    } else if (previousLeft !== worldLeft) {
+      element.scrollLeft += worldLeft - previousLeft
     }
 
     const reveal = revealBranch.current
-    if (!reveal) return
+    const skillChanged = previewedSkill !== revealedSkill.current
+    revealedSkill.current = previewedSkill
     revealBranch.current = null
-    const next = reveal === 'community' ? layout.nextGroupNode : layout.nextTopicNode
+    const next = skillChanged && previewedSkill ? layout.nodes.find(node => node.id === previewedSkill)
+      : reveal === 'community' ? layout.nextGroupNode
+        : reveal === 'topic' ? layout.nextTopicNode : null
     if (!next) return
 
     const margin = 16
-    const left = next.x * zoom - margin
-    const right = (next.x + next.width) * zoom + margin
+    const left = worldLeft + next.x * zoom - margin
+    const right = worldLeft + (next.x + next.width) * zoom + margin
     const top = next.y * zoom - margin
     const bottom = (next.y + next.height) * zoom + margin
     const currentRight = element.scrollLeft + element.clientWidth
@@ -147,19 +175,20 @@ function GraphCanvas({ groups, skills, onOpenSkill }) {
     const x = left < element.scrollLeft ? left : right > currentRight ? right - element.clientWidth : element.scrollLeft
     const y = top < element.scrollTop ? top : bottom > currentBottom ? bottom - element.clientHeight : element.scrollTop
     element.scrollTo(x, y)
-  }, [layout, zoom])
+  }, [layout, previewedSkill, zoom, worldLeft, panMargin])
 
-  function activateNode(node) {
+  function activateNode(node, event) {
+    const keyboard = event.detail === 0
     if (node.kind === 'skill') {
-      onOpenSkill(node.item)
+      onPreview(node.item, event.currentTarget, keyboard)
     } else if (node.kind === 'topic') {
       const collapse = topic?.id === node.id
-      if (!collapse) revealBranch.current = 'topic'
-      setSelection({ group: group.name, topic: collapse ? null : node.name })
+      if (!collapse && keyboard) revealBranch.current = 'topic'
+      setSelection({ group: group.id, topic: collapse ? null : node.id })
     } else if (node.kind === 'community') {
       const collapse = group?.id === node.id
-      if (!collapse) revealBranch.current = 'community'
-      setSelection({ group: collapse ? null : node.name, topic: null })
+      if (!collapse && keyboard) revealBranch.current = 'community'
+      setSelection({ group: collapse ? null : node.id, topic: null })
     } else {
       setSelection(group ? { group: null, topic: null } : { group: undefined, topic: undefined })
     }
@@ -171,14 +200,16 @@ function GraphCanvas({ groups, skills, onOpenSkill }) {
     const element = viewport.current
     const x = element.clientWidth / 2
     const y = element.clientHeight / 2
-    zoomAnchor.current = { x, y, worldX: (element.scrollLeft + x) / zoom, worldY: (element.scrollTop + y) / zoom }
+    zoomAnchor.current = { x, y, worldX: (element.scrollLeft + x - worldLeft) / zoom, worldY: (element.scrollTop + y) / zoom }
     setManualZoom(next)
   }
 
   function fit() {
-    zoomAnchor.current = null
-    setManualZoom(fitWidth(viewport.current.clientWidth, layout.width))
-    viewport.current.scrollTo(0, 0)
+    const element = viewport.current
+    const next = fitWidth(element.clientWidth, layout.width)
+    if (next === zoom) element.scrollTo(panMargin, 0)
+    else zoomAnchor.current = { fit: true }
+    setManualZoom(next)
   }
 
   function beginPan(event) {
@@ -251,23 +282,43 @@ function GraphCanvas({ groups, skills, onOpenSkill }) {
         }}
         onKeyDown={panWithKeyboard}
       >
-        <div className="skill-graph-bounds" style={{ width: layout.width * zoom, height: layout.height * zoom }}>
-          <div className="skill-graph-world" style={{ width: layout.width, height: layout.height, transform: `scale(${zoom})` }}>
+        <div className="skill-graph-bounds" style={{ width: sceneWidth + 2 * panMargin, height: layout.height * zoom }}>
+          <div className="skill-graph-world" style={{ left: worldLeft, width: layout.width, height: layout.height, transform: `scale(${zoom})` }}>
             <div className="skill-graph-levels" aria-hidden="true">
               {Object.values(layout.columns).map(column => <span key={column.label} style={{ left: column.x }}>{column.label}</span>)}
             </div>
             <GraphConnections layout={layout} />
-            {layout.nodes.map(node => <GraphNode key={node.id} node={node} expanded={node.kind === 'library' ? Boolean(group) : node.id === group?.id || node.id === topic?.id} onActivate={activateNode} />)}
+            {layout.nodes.map(node => <GraphNode key={node.id} node={node} expanded={node.kind === 'library' ? Boolean(group) : node.id === group?.id || node.id === topic?.id} selected={node.id === previewedSkill} onActivate={activateNode} onEdit={item => setEditor({ node: item, revision })} />)}
           </div>
         </div>
       </div>
+      {editor && <GraphEditor {...editor} onSave={onSaveNode} onClose={() => setEditor(null)} />}
     </>
   )
 }
 
-export function CommunityView({ groups, skills, graphError, onOpenSkill, onRun }) {
+export function CommunityView({ groups, skills, graphError, graphRevision, onOpenSkill, onSaveNode, onRun }) {
+  const [preview, setPreview] = useState(null)
+  const trigger = useRef(null)
+  const closeButton = useRef(null)
+  const selectedSkill = preview && skills.find(skill => skill.id === preview.id)
+
+  useLayoutEffect(() => {
+    if (preview?.keyboard) closeButton.current?.focus({ preventScroll: true })
+  }, [preview])
+
+  function openPreview(skill, target, keyboard) {
+    trigger.current = target
+    setPreview({ id: skill.id, keyboard })
+  }
+
+  function closePreview() {
+    setPreview(null)
+    if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true })
+  }
+
   return (
-    <div className="skill-graph-view">
+    <div className={selectedSkill ? 'skill-graph-view skill-graph-has-preview' : 'skill-graph-view'}>
       <header className="skill-graph-header">
         <div>
           <h1 className="font-title">Skill graph</h1>
@@ -277,7 +328,7 @@ export function CommunityView({ groups, skills, graphError, onOpenSkill, onRun }
       </header>
       {graphError && <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/35 bg-destructive/10 p-3 text-sm text-destructive"><AlertCircle className="mt-0.5 size-4 shrink-0" />{graphError} in data/communities.md</p>}
       <section className="skill-graph-panel" aria-label="Community map">
-        {groups.length ? <GraphCanvas {...{ groups, skills, onOpenSkill }} /> : (
+        {groups.length ? <GraphCanvas {...{ groups, skills, onSaveNode }} revision={graphRevision} previewedSkill={selectedSkill?.id} onPreview={openPreview} /> : (
           <div className="skill-graph-empty">
             <Network aria-hidden="true" />
             <p className="font-medium">No communities to display</p>
@@ -285,6 +336,15 @@ export function CommunityView({ groups, skills, graphError, onOpenSkill, onRun }
           </div>
         )}
       </section>
+      {selectedSkill && <aside aria-label="Skill preview" className="graph-skill-preview" data-enter-motion={preview.keyboard ? undefined : 'true'} onKeyDown={event => {
+        if (event.key === 'Escape') { event.stopPropagation(); closePreview() }
+      }}>
+        <div className="mb-5 flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-muted-foreground">Skill preview</span>
+          <Button ref={closeButton} type="button" size="icon-sm" variant="ghost" aria-label="Close skill preview" onClick={closePreview}><X /></Button>
+        </div>
+        <SkillPreview skill={selectedSkill} onDetail={onOpenSkill} />
+      </aside>}
     </div>
   )
 }

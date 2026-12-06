@@ -3,7 +3,8 @@ import { ChevronRight, FileText, Folder, FolderOpen, FolderTree, Link2, Search }
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { SourceBadge, SourceMark } from '@/components/skill-row'
+import { SkillPreview } from '@/components/skill-preview'
+import { SourceMark } from '@/components/skill-row'
 import { cn } from '@/lib/utils'
 
 function filterTree(nodes, query, skills) {
@@ -113,20 +114,16 @@ export function FilesystemView({ tree, skills, warnings, onOpenSkill }) {
             </ul> : <p className="px-5 py-8 text-sm text-muted-foreground">No folders or skills match this filter.</p>}
           </section>
           <section aria-label="Filesystem details" className="min-w-0 px-7 py-7 sm:px-10">
-            {selected ? <div className="space-y-4">
+            {selectedSkill ? <SkillPreview skill={selectedSkill} path={selected.path} link={selected.link} onDetail={onOpenSkill} /> : selected ? <div className="space-y-4">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2.5">
                   {selected.kind === 'directory' ? <FolderOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-                  <h2 className="min-w-0 font-title text-lg leading-tight font-bold wrap-anywhere">{selectedSkill?.name ?? selected.name}</h2>
-                  {selectedSkill && <SourceBadge source={selectedSkill.source} />}
+                  <h2 className="min-w-0 font-title text-lg leading-tight font-bold wrap-anywhere">{selected.name}</h2>
                 </div>
                 <p className="font-mono text-xs leading-5 wrap-anywhere text-muted-foreground">~/{selected.path}</p>
                 {selected.link && <p className="flex items-start gap-2 text-xs leading-5 wrap-anywhere text-muted-foreground"><Link2 aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{selected.link}</p>}
               </div>
-              {selectedSkill ? <>
-                <p className="text-sm leading-6 wrap-anywhere text-muted-foreground">{selectedSkill.description || 'No description provided.'}</p>
-                <Button variant="secondary" size="sm" aria-haspopup="dialog" onClick={() => onOpenSkill(selectedSkill)}><FileText aria-hidden="true" />Detail</Button>
-              </> : selected.children && <p className="text-xs text-muted-foreground">{selected.children.length} entries</p>}
+              {selected.children && <p className="text-xs text-muted-foreground">{selected.children.length} entries</p>}
             </div> : <div className="flex flex-col items-start gap-2 text-muted-foreground">
               <FolderTree aria-hidden="true" className="size-5" />
               <h2 className="mt-1 font-title text-lg font-bold text-foreground">File details</h2>

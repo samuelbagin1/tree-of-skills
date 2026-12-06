@@ -1,7 +1,36 @@
 .skill-graph-view {
+  --graph-preview-width: clamp(320px, 30vw, 440px);
   display: grid;
   gap: 20px;
   min-width: 0;
+}
+
+.graph-skill-preview {
+  position: fixed;
+  inset: calc(var(--ds-navbar-height) + var(--workspace-mobile-navigation-height)) 0 0 auto;
+  z-index: 20;
+  width: min(440px, calc(100vw - 12px));
+  padding: 20px 24px 32px;
+  border-inline-start: 1px solid var(--border);
+  background: var(--card);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+@media (min-width: 1024px) {
+  .skill-graph-has-preview { margin-inline-end: var(--graph-preview-width); }
+  .graph-skill-preview { inset-block-start: var(--ds-navbar-height); width: var(--graph-preview-width); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .graph-skill-preview[data-enter-motion='true'] {
+    animation: graph-skill-preview-enter 160ms var(--ds-transition-ease) both;
+  }
+}
+
+@keyframes graph-skill-preview-enter {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 .skill-graph-header {
@@ -165,8 +194,14 @@
 }
 
 .skill-graph-node:hover,
-.skill-graph-node[aria-expanded='true'] { background: var(--secondary); }
-.skill-graph-node[aria-expanded='true'] { border-color: var(--ring); }
+.skill-graph-node[aria-expanded='true'],
+.skill-graph-node[aria-pressed='true'] { background: var(--secondary); }
+.skill-graph-node[aria-expanded='true'], .skill-graph-node[aria-pressed='true'] { border-color: var(--ring); }
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .skill-graph-node-text { transition: transform 120ms var(--ds-transition-ease); }
+  .skill-graph-node:active .skill-graph-node-text { transform: scale(0.98); }
+}
 .skill-graph-node[data-graph-node='library'] { border-radius: var(--ds-radius-pill, 9999px); }
 
 .skill-graph-node svg {

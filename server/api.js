@@ -1,9 +1,10 @@
 import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID, createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { parseCommunities } from '../src/lib/community-markdown.js'
+import { parseCommunities, updateCommunityNode } from '../src/lib/community-markdown.js'
 import { createAgent } from './agent.js'
 import { publicSkill, readDocument, scanSkills } from './scanner.js'
+import { searchSkillContents } from './skill-search.js'
 
 const project = fileURLToPath(new URL('../', import.meta.url))
 const promptPath = fileURLToPath(new URL('../data/agent.md', import.meta.url))
@@ -72,7 +73,11 @@ async function promptState() {
     if (error.code === 'ENOENT') return readFile(defaultPromptPath, 'utf8')
     throw error
   })
-  return { markdown, revision: createHash('sha256').update(markdown).digest('hex') }
+  return { markdown, revision: revisionFor(markdown) }
+}
+
+function revisionFor(markdown) {
+  return createHash('sha256').update(markdown).digest('hex')
 }
 
 async function readGraph() {
@@ -89,9 +94,22 @@ export function createApi({ signal } = {}) {
   let scan
   let graphAtStart
   let promptWrite = Promise.resolve()
-  const agent = createAgent(project, async markdown => {
-    if (await readGraph() !== graphAtStart) throw new Error('The community Markdown changed during the run. Refresh and run the curator again.')
-    await atomicWrite(graphPath, markdown)
+  let graphWrite = Promise.resolve()
+
+  function saveGraph(revision, update) {
+    const save = graphWrite.then(async () => {
+      const current = await readGraph()
+      if (revisionFor(current) !== revision) throw errorWithStatus(409, 'The graph changed on disk. Reload the graph and try again.')
+      const markdown = update(current)
+      if (markdown !== current) await atomicWrite(graphPath, markdown)
+      return { markdown, graphRevision: revisionFor(markdown) }
+    })
+    graphWrite = save.catch(() => {})
+    return save
+  }
+
+  const agent = createAgent(project, markdown => {
+    return saveGraph(revisionFor(graphAtStart), () => markdown)
   })
   signal?.addEventListener('abort', () => agent.cancel(), { once: true })
 
@@ -121,12 +139,45 @@ export function createApi({ signal } = {}) {
         } catch (error) {
           graphError = error.message
         }
-        return send(res, 200, { ...result, skills: result.skills.map(publicSkill), markdown, graphError })
+        return send(res, 200, { ...result, skills: result.skills.map(publicSkill), markdown, graphRevision: revisionFor(markdown), graphError })
       }
       if (route === 'GET /api/skill') {
         const skill = (await catalog()).skills.find(item => item.id === url.searchParams.get('id'))
         if (!skill) throw errorWithStatus(404, 'This skill is missing from the current inventory.')
         return send(res, 200, { ...publicSkill(skill), ...await readDocument(skill.physical) })
+      }
+      if (route === 'GET /api/search') {
+        const query = url.searchParams.get('q')?.trim() ?? ''
+        if (!query || query.length > 160 || /[\r\n\0]/u.test(query)) {
+          throw errorWithStatus(400, 'Enter a single-line search of up to 160 characters.')
+        }
+        const controller = new AbortController()
+        const abort = () => controller.abort()
+        res.once('close', abort)
+        try {
+          const result = await searchSkillContents((await catalog()).skills, query, controller.signal)
+          if (!res.destroyed) return send(res, 200, result)
+          return
+        } catch {
+          if (controller.signal.aborted) return
+          throw errorWithStatus(500, 'Grep could not search the installed skill files.')
+        } finally {
+          res.removeListener('close', abort)
+        }
+      }
+      if (route === 'PUT /api/graph-node') {
+        const { id, name, description, revision } = await readJson(req)
+        if ([id, name, description, revision].some(value => typeof value !== 'string') || description.length > 2000) {
+          throw errorWithStatus(400, 'Enter a valid name and a description of up to 2,000 characters.')
+        }
+        const updated = await saveGraph(revision, markdown => {
+          try {
+            return updateCommunityNode(markdown, id, name.trim(), description.trim().replace(/\r\n?/gu, '\n'))
+          } catch (error) {
+            throw errorWithStatus(400, error.message)
+          }
+        })
+        return send(res, 200, updated)
       }
       if (route === 'GET /api/prompt') return send(res, 200, await promptState())
       if (route === 'PUT /api/prompt') {
